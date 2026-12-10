@@ -117,19 +117,28 @@ def parse_agropark(html):
 
 def parse_jofogas(html):
   soup = BeautifulSoup(html, "html.parser")
+  page_title = soup.title.get_text(strip=True) if soup.title else "Nincs cím"
+  print(f"Jófogás oldal címe: {page_title}")
+
   ads = []
   seen_urls = set()
+  all_links = soup.find_all("a", href=True)
 
-  for link in soup.find_all("a", href=True):
+  for link in all_links:
     href = link["href"]
-    if ("jofogas.hu/" in href or href.startswith("/")) and (
-        href.endswith(".htm") or "/hirdetes/" in href
-    ):
-      clean_url = href.split("#")[0].split("?")[0]
-      if not clean_url.startswith("http"):
-        clean_url = "https://www.jofogas.hu" + clean_url
+    clean_url = href.split("#")[0].split("?")[0].rstrip("/")
+    if not clean_url.startswith("http") and clean_url.startswith("/"):
+      clean_url = "https://www.jofogas.hu" + clean_url
+
+    last_part = clean_url.split("/")[-1]
+    has_ad_id = any(
+        part.isdigit() and len(part) >= 7
+        for part in last_part.replace(".htm", "").replace("_", "-").split("-")
+    )
+
+    if "jofogas.hu/" in clean_url and (clean_url.endswith(".htm") or has_ad_id):
       title = link.get_text(" ", strip=True)
-      if len(title) > 8 and clean_url not in seen_urls:
+      if len(title) > 6 and clean_url not in seen_urls:
         seen_urls.add(clean_url)
         ads.append({
             "id": clean_url,
@@ -137,6 +146,14 @@ def parse_jofogas(html):
             "url": clean_url,
             "source": "Jófogás",
         })
+
+  if not ads:
+    sample = [
+        a["href"]
+        for a in all_links
+        if "mtz" in a["href"].lower() or "belarus" in a["href"].lower()
+    ][:8]
+    print(f"Jófogás minta linkek: {sample}")
 
   print(f"Jófogás beolvasott hirdetések száma: {len(ads)}")
   return ads
@@ -226,6 +243,8 @@ def main():
   if not isinstance(seen_data, dict):
     seen_data = {}
 
+  tiltott_szavak = ["új gép", "0 üzemóra", "0 üzemórás", "bemutató gép"]
+
   with sync_playwright() as p:
     browser = p.chromium.launch(
         headless=False,
@@ -241,6 +260,9 @@ def main():
         print(f"Keresés indítása ({name} - {search['source']}): {search['url']}")
         ads = scrape_url(browser, search["source"], search["url"])
         for ad in ads:
+          cim_kisbetu = ad["title"].lower()
+          if any(szo in cim_kisbetu for szo in tiltott_szavak):
+            continue
           if ad["id"] not in user_seen:
             user_new_ads.append(ad)
             user_seen.add(ad["id"])
