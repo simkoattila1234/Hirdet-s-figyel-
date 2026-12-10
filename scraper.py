@@ -45,8 +45,10 @@ def fetch_agroinform(url):
 
   for link in soup.find_all("a", href=True):
     href = link["href"]
-    # Az Agroinform egyedi hirdetéseinek URL-jében szerepel az /aprohirdetes_gep/ és egy azonosító szám
-    if "/aprohirdetes_gep/" in href and any(c.isdigit() for c in href):
+    # Az egyedi hirdetések linkjei /aprohirdetes/gep/ alatt vannak, és legalább 6-7 jegyű azonosítóval végződnek
+    if ("/aprohirdetes/gep/" in href or "/aprohirdetes_gep/" in href) and any(
+        part.isdigit() and len(part) >= 5 for part in href.replace("-", "/").split("/")
+    ):
       if not href.startswith("http"):
         href = "https://www.agroinform.hu" + href
       clean_url = href.split("?")[0]
@@ -56,7 +58,6 @@ def fetch_agroinform(url):
         ads.append({
             "id": clean_url,
             "title": title,
-            "price": "Megnyitás az oldalon",
             "url": clean_url,
             "source": "Agroinform",
         })
@@ -83,7 +84,6 @@ def fetch_agropark(url):
         ads.append({
             "id": clean_url,
             "title": title,
-            "price": "Megnyitás az oldalon",
             "url": clean_url,
             "source": "Agropark",
         })
@@ -108,7 +108,6 @@ def fetch_jofogas(url):
         ads.append({
             "id": clean_url,
             "title": title,
-            "price": "Megnyitás az oldalon",
             "url": clean_url,
             "source": "Jófogás",
         })
@@ -144,7 +143,7 @@ def send_email(receiver_email, user_name, new_ads):
   msg["To"] = receiver_email
 
   html_content = f"<h2>Szia {user_name}! Új találatok a kereséseidre:</h2><ul>"
-  for ad in new_ads[:30]:  # Egyszerre legfeljebb 30 találat egy levélben
+  for ad in new_ads[:30]:
     html_content += (
         f"<li><b>[{ad['source']}]</b> <a href='{ad['url']}'>{ad['title']}</a></li>"
     )
