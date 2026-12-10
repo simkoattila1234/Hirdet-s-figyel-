@@ -30,14 +30,14 @@ def save_json(filename, data):
     json.dump(data, f, ensure_ascii=False, indent=2)
 
 
-def get_html_via_scraperapi(url):
+def get_html_via_scraperapi(url, render=True):
   if not SCRAPER_API_KEY:
     print("FIGYELEM: Hiányzik a SCRAPER_API_KEY titok!")
     return ""
   payload = {
       "api_key": SCRAPER_API_KEY,
       "url": url,
-      "render": "true",
+      "render": "true" if render else "false",
       "country_code": "hu",
   }
   resp = requests.get("https://api.scraperapi.com/", params=payload, timeout=60)
@@ -57,7 +57,13 @@ def get_html_via_browser(browser, url):
   )
   page = context.new_page()
   page.goto(url, wait_until="domcontentloaded", timeout=40000)
-  page.wait_for_timeout(5000)
+  page.wait_for_timeout(4000)
+  # Megpróbáljuk elfogadni a süti (cookie) ablakot, ha felugrik
+  try:
+    page.locator("button:has-text('Elfogadom'), button:has-text('Rendben')").first.click(timeout=2000)
+    page.wait_for_timeout(2000)
+  except Exception:
+    pass
   html = page.content()
   context.close()
   return html
@@ -192,10 +198,10 @@ def scrape_url(browser, source, url):
   try:
     s = source.lower()
     if "agroinform" in s:
-      html = get_html_via_scraperapi(url)
+      html = get_html_via_scraperapi(url, render=True)
       return parse_agroinform(html)
     elif "jofogas" in s or "jófogás" in s:
-      html = get_html_via_scraperapi(url)
+      html = get_html_via_browser(browser, url)
       return parse_jofogas(html)
     else:
       html = get_html_via_browser(browser, url)
