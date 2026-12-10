@@ -5,12 +5,14 @@ from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
 from bs4 import BeautifulSoup
 from playwright.sync_api import sync_playwright
+import requests
 
 USERS_FILE = "users.json"
 SEEN_FILE = "seen_ads.json"
 
 EMAIL_SENDER = os.environ.get("EMAIL_SENDER")
 EMAIL_PASSWORD = os.environ.get("EMAIL_PASSWORD")
+SCRAPER_API_KEY = os.environ.get("SCRAPER_API_KEY")
 
 
 def load_json(filename, default):
@@ -28,7 +30,22 @@ def save_json(filename, data):
     json.dump(data, f, ensure_ascii=False, indent=2)
 
 
-def get_page_html(browser, url):
+def get_html_via_scraperapi(url):
+  if not SCRAPER_API_KEY:
+    print("FIGYELEM: Hiányzik a SCRAPER_API_KEY titok a GitHub Settingsből!")
+    return ""
+  payload = {
+      "api_key": SCRAPER_API_KEY,
+      "url": url,
+      "render": "true",
+      "country_code": "hu",
+  }
+  resp = requests.get("https://api.scraperapi.com/", params=payload, timeout=60)
+  print(f"ScraperAPI státusz ({url}): {resp.status_code}")
+  return resp.text
+
+
+def get_html_via_browser(browser, url):
   context = browser.new_context(
       user_agent=(
           "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"
@@ -39,22 +56,8 @@ def get_page_html(browser, url):
       viewport={"width": 1920, "height": 1080},
   )
   page = context.new_page()
-  page.add_init_script("""
-      Object.defineProperty(navigator, 'webdriver', {get: () => undefined});
-      window.chrome = { runtime: {} };
-  """)
   page.goto(url, wait_until="domcontentloaded", timeout=40000)
-
-  for _ in range(7):
-    page.wait_for_timeout(3000)
-    title = page.title().lower()
-    if (
-        "pillanat" not in title
-        and "moment" not in title
-        and "cloudflare" not in title
-    ):
-      break
-
+  page.wait_for_timeout(5000)
   html = page.content()
   context.close()
   return html
@@ -67,9 +70,8 @@ def parse_agroinform(html):
 
   ads = []
   seen_urls = set()
-  all_links = soup.find_all("a", href=True)
 
-  for link in all_links:
+  for link in soup.find_all("a", href=True):
     href = link["href"]
     if (
         ("/aprohirdetes/" in href or "/aprohirdetes_gep/" in href)
@@ -89,14 +91,6 @@ def parse_agroinform(html):
             "url": clean_url,
             "source": "Agroinform",
         })
-
-  if not ads:
-    sample = [
-        a["href"]
-        for a in all_links
-        if "aprohirdetes" in a["href"] or "traktor" in a["href"]
-    ][:8]
-    print(f"Minta linkek az oldalról: {sample}")
 
   print(f"Agroinform beolvasott hirdetések száma: {len(ads)}")
   return ads
@@ -133,7 +127,9 @@ def parse_jofogas(html):
 
   for link in soup.find_all("a", href=True):
     href = link["href"]
-    if "jofogas.hu/" in href and href.endswith(".htm"):
+    if "jofogas.hu/" in href and (
+        href.endswith(".htm") or "/hirdetes/" in href
+    ):
       clean_url = href.split("#")[0].split("?")[0]
       title = link.get_text(" ", strip=True)
       if len(title) > 8 and clean_url not in seen_urls:
@@ -155,8 +151,10 @@ def parse_hasznaltauto(html):
 
   for link in soup.find_all("a", href=True):
     href = link["href"]
-    if "hasznaltauto.hu/" in href and any(
-        c.isdigit() for c in href.split("-")[-1]
+    if (
+        "hasznaltauto.hu/" in href
+        and "/talalatilista/" not in href
+        and any(c.isdigit() for c in href.split("-")[-1])
     ):
       clean_url = href.split("#")[0].split("?")[0]
       title = link.get_text(" ", strip=True)
@@ -173,20 +171,25 @@ def parse_hasznaltauto(html):
 
 
 def scrape_url(browser, source, url):
+  if "..." in url:
+    print(f"Kihagyva (hiányos példa link): {url}")
+    return []
   try:
-    html = get_page_html(browser, url)
     s = source.lower()
     if "agroinform" in s:
+      html = get_html_via_scraperapi(url)
       return parse_agroinform(html)
-    elif "agropark" in s:
-      return parse_agropark(html)
-    elif "jofogas" in s or "jófogás" in s:
-      return parse_jofogas(html)
-    elif "hasznaltauto" in s or "használtautó" in s:
-      return parse_hasznaltauto(html)
     else:
-      print(f"Ismeretlen forrás: {source}")
-      return []
+      html = get_html_via_browser(browser, url)
+      if "agropark" in s:
+        return parse_agropark(html)
+      elif "jofogas" in s or "jófogás" in s:
+        return parse_jofogas(html)
+      elif "hasznaltauto" in s or "használtautó" in s:
+        return parse_hasznaltauto(html)
+      else:
+        print(f"Ismeretlen forrás: {source}")
+        return []
   except Exception as e:
     print(f"Hiba a(z) {source} lekérdezésekor: {e}")
     return []
