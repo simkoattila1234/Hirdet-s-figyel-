@@ -227,9 +227,8 @@ def main():
 
   with sync_playwright() as p:
     browser = p.chromium.launch(
-        headless=True,
-        args=["--disable-blink-features=AutomationControlled"],
-    )
+        headless=False,
+        args=["--disable-blink-features=AutomationControlled", "--no-sandbox"]
     for user in users:
       email = user["email"]
       name = user.get("name", "Felhasználó")
