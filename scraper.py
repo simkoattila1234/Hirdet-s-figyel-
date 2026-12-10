@@ -3,22 +3,14 @@ import os
 import smtplib
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
-import requests
 from bs4 import BeautifulSoup
+from playwright.sync_api import sync_playwright
 
 USERS_FILE = "users.json"
 SEEN_FILE = "seen_ads.json"
 
 EMAIL_SENDER = os.environ.get("EMAIL_SENDER")
 EMAIL_PASSWORD = os.environ.get("EMAIL_PASSWORD")
-
-HEADERS = {
-    "User-Agent": (
-        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"
-        " (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36"
-    ),
-    "Accept-Language": "hu-HU,hu;q=0.9,en;q=0.8",
-}
 
 
 def load_json(filename, default):
@@ -36,18 +28,32 @@ def save_json(filename, data):
     json.dump(data, f, ensure_ascii=False, indent=2)
 
 
-def fetch_agroinform(url):
-  resp = requests.get(url, headers=HEADERS, timeout=20)
-  print(f"Agroinform státusz: {resp.status_code}")
-  soup = BeautifulSoup(resp.text, "html.parser")
+def get_page_html(browser, url):
+  context = browser.new_context(
+      user_agent=(
+          "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"
+          " (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36"
+      ),
+      locale="hu-HU",
+  )
+  page = context.new_page()
+  page.goto(url, wait_until="domcontentloaded", timeout=30000)
+  page.wait_for_timeout(4000)  # Várunk 4 mp-et, hogy minden hirdetés betöltődjön
+  html = page.content()
+  context.close()
+  return html
+
+
+def parse_agroinform(html):
+  soup = BeautifulSoup(html, "html.parser")
   ads = []
   seen_urls = set()
 
   for link in soup.find_all("a", href=True):
     href = link["href"]
-    # Az egyedi hirdetések linkjei /aprohirdetes/gep/ alatt vannak, és legalább 6-7 jegyű azonosítóval végződnek
     if ("/aprohirdetes/gep/" in href or "/aprohirdetes_gep/" in href) and any(
-        part.isdigit() and len(part) >= 5 for part in href.replace("-", "/").split("/")
+        part.isdigit() and len(part) >= 5
+        for part in href.replace("-", "/").split("/")
     ):
       if not href.startswith("http"):
         href = "https://www.agroinform.hu" + href
@@ -65,10 +71,8 @@ def fetch_agroinform(url):
   return ads
 
 
-def fetch_agropark(url):
-  resp = requests.get(url, headers=HEADERS, timeout=20)
-  print(f"Agropark státusz: {resp.status_code}")
-  soup = BeautifulSoup(resp.text, "html.parser")
+def parse_agropark(html):
+  soup = BeautifulSoup(html, "html.parser")
   ads = []
   seen_urls = set()
 
@@ -91,10 +95,8 @@ def fetch_agropark(url):
   return ads
 
 
-def fetch_jofogas(url):
-  resp = requests.get(url, headers=HEADERS, timeout=20)
-  print(f"Jófogás státusz: {resp.status_code}")
-  soup = BeautifulSoup(resp.text, "html.parser")
+def parse_jofogas(html):
+  soup = BeautifulSoup(html, "html.parser")
   ads = []
   seen_urls = set()
 
@@ -115,15 +117,42 @@ def fetch_jofogas(url):
   return ads
 
 
-def scrape_url(source, url):
+def parse_hasznaltauto(html):
+  soup = BeautifulSoup(html, "html.parser")
+  ads = []
+  seen_urls = set()
+
+  for link in soup.find_all("a", href=True):
+    href = link["href"]
+    if "hasznaltauto.hu/" in href and any(
+        c.isdigit() for c in href.split("-")[-1]
+    ):
+      clean_url = href.split("#")[0].split("?")[0]
+      title = link.get_text(" ", strip=True)
+      if len(title) > 8 and clean_url not in seen_urls:
+        seen_urls.add(clean_url)
+        ads.append({
+            "id": clean_url,
+            "title": title,
+            "url": clean_url,
+            "source": "Használtautó.hu",
+        })
+  print(f"Használtautó.hu beolvasott hirdetések száma: {len(ads)}")
+  return ads
+
+
+def scrape_url(browser, source, url):
   try:
+    html = get_page_html(browser, url)
     s = source.lower()
     if "agroinform" in s:
-      return fetch_agroinform(url)
+      return parse_agroinform(html)
     elif "agropark" in s:
-      return fetch_agropark(url)
+      return parse_agropark(html)
     elif "jofogas" in s or "jófogás" in s:
-      return fetch_jofogas(url)
+      return parse_jofogas(html)
+    elif "hasznaltauto" in s or "használtautó" in s:
+      return parse_hasznaltauto(html)
     else:
       print(f"Ismeretlen forrás: {source}")
       return []
@@ -164,25 +193,28 @@ def main():
   if not isinstance(seen_data, dict):
     seen_data = {}
 
-  for user in users:
-    email = user["email"]
-    name = user.get("name", "Felhasználó")
-    user_seen = set(seen_data.get(email, []))
-    user_new_ads = []
+  with sync_playwright() as p:
+    browser = p.chromium.launch(headless=True)
+    for user in users:
+      email = user["email"]
+      name = user.get("name", "Felhasználó")
+      user_seen = set(seen_data.get(email, []))
+      user_new_ads = []
 
-    for search in user.get("searches", []):
-      print(f"Keresés indítása ({name} - {search['source']}): {search['url']}")
-      ads = scrape_url(search["source"], search["url"])
-      for ad in ads:
-        if ad["id"] not in user_seen:
-          user_new_ads.append(ad)
-          user_seen.add(ad["id"])
+      for search in user.get("searches", []):
+        print(f"Keresés indítása ({name} - {search['source']}): {search['url']}")
+        ads = scrape_url(browser, search["source"], search["url"])
+        for ad in ads:
+          if ad["id"] not in user_seen:
+            user_new_ads.append(ad)
+            user_seen.add(ad["id"])
 
-    if user_new_ads:
-      send_email(email, name, user_new_ads)
-      seen_data[email] = list(user_seen)
-    else:
-      print(f"{name}: nincs új hirdetés.")
+      if user_new_ads:
+        send_email(email, name, user_new_ads)
+        seen_data[email] = list(user_seen)
+      else:
+        print(f"{name}: nincs új hirdetés.")
+    browser.close()
 
   save_json(SEEN_FILE, seen_data)
 
