@@ -35,10 +35,15 @@ def get_page_html(browser, url):
           " (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36"
       ),
       locale="hu-HU",
+      viewport={"width": 1920, "height": 1080},
   )
   page = context.new_page()
+  # Elrejtjük, hogy automatizált böngészőről van szó
+  page.add_init_script(
+      "Object.defineProperty(navigator, 'webdriver', {get: () => undefined})"
+  )
   page.goto(url, wait_until="domcontentloaded", timeout=30000)
-  page.wait_for_timeout(4000)  # Várunk 4 mp-et, hogy minden hirdetés betöltődjön
+  page.wait_for_timeout(5000)
   html = page.content()
   context.close()
   return html
@@ -46,20 +51,28 @@ def get_page_html(browser, url):
 
 def parse_agroinform(html):
   soup = BeautifulSoup(html, "html.parser")
+  page_title = soup.title.get_text(strip=True) if soup.title else "Nincs cím"
+  print(f"Agroinform oldal címe: {page_title}")
+
   ads = []
   seen_urls = set()
+  all_links = soup.find_all("a", href=True)
+  print(f"Összes link az oldalon: {len(all_links)}")
 
-  for link in soup.find_all("a", href=True):
+  for link in all_links:
     href = link["href"]
-    if ("/aprohirdetes/gep/" in href or "/aprohirdetes_gep/" in href) and any(
-        part.isdigit() and len(part) >= 5
-        for part in href.replace("-", "/").split("/")
+    # Kizárjuk a kategóriaoldalakat (/c5, /c13 stb.) és a menüket, csak a konkrét hirdetéseket keressük
+    if (
+        ("/aprohirdetes/" in href or "/aprohirdetes_gep/" in href)
+        and not href.endswith("/c5")
+        and not href.endswith("/c13")
+        and any(c.isdigit() for c in href.split("/")[-1])
     ):
       if not href.startswith("http"):
         href = "https://www.agroinform.hu" + href
       clean_url = href.split("?")[0]
       title = link.get_text(" ", strip=True)
-      if len(title) > 8 and clean_url not in seen_urls:
+      if len(title) > 6 and clean_url not in seen_urls:
         seen_urls.add(clean_url)
         ads.append({
             "id": clean_url,
@@ -67,6 +80,16 @@ def parse_agroinform(html):
             "url": clean_url,
             "source": "Agroinform",
         })
+
+  # Ha még így is 0, kiírunk 5 mintát a linkekből, hogy lássuk a szerkezetüket
+  if not ads:
+    sample = [
+        a["href"]
+        for a in all_links
+        if "aprohirdetes" in a["href"] or "traktor" in a["href"]
+    ][:8]
+    print(f"Minta linkek az oldalról: {sample}")
+
   print(f"Agroinform beolvasott hirdetések száma: {len(ads)}")
   return ads
 
