@@ -73,17 +73,20 @@ def parse_agroinform(html):
 
   for link in soup.find_all("a", href=True):
     href = link["href"]
+    clean_url = href.split("?")[0].rstrip("/")
+    last_part = clean_url.split("/")[-1]
+    has_ad_id = any(
+        part.isdigit() and len(part) >= 6 for part in last_part.split("-")
+    )
     if (
-        ("/aprohirdetes/" in href or "/aprohirdetes_gep/" in href)
-        and not href.endswith("/c5")
-        and not href.endswith("/c13")
-        and any(c.isdigit() for c in href.split("/")[-1])
+        ("/aprohirdetes/" in clean_url or "/aprohirdetes_gep/" in clean_url)
+        and clean_url.count("/") >= 5
+        and has_ad_id
     ):
-      if not href.startswith("http"):
-        href = "https://www.agroinform.hu" + href
-      clean_url = href.split("?")[0]
+      if not clean_url.startswith("http"):
+        clean_url = "https://www.agroinform.hu" + clean_url
       title = link.get_text(" ", strip=True)
-      if len(title) > 6 and clean_url not in seen_urls:
+      if len(title) > 8 and clean_url not in seen_urls:
         seen_urls.add(clean_url)
         ads.append({
             "id": clean_url,
