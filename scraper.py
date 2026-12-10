@@ -41,7 +41,7 @@ def get_html_via_scraperapi(url, render=True):
       "country_code": "hu",
   }
   resp = requests.get("https://api.scraperapi.com/", params=payload, timeout=60)
-  print(f"ScraperAPI státusz ({url}): {resp.status_code}")
+  print(f"ScraperAPI státusz ({url}, render={render}): {resp.status_code}")
   return resp.text
 
 
@@ -58,9 +58,10 @@ def get_html_via_browser(browser, url):
   page = context.new_page()
   page.goto(url, wait_until="domcontentloaded", timeout=40000)
   page.wait_for_timeout(4000)
-  # Megpróbáljuk elfogadni a süti (cookie) ablakot, ha felugrik
   try:
-    page.locator("button:has-text('Elfogadom'), button:has-text('Rendben')").first.click(timeout=2000)
+    page.locator(
+        "button:has-text('Elfogadom'), button:has-text('Rendben')"
+    ).first.click(timeout=2000)
     page.wait_for_timeout(2000)
   except Exception:
     pass
@@ -134,7 +135,7 @@ def parse_jofogas(html):
     href = link["href"]
     clean_url = href.split("#")[0].split("?")[0].rstrip("/")
     if not clean_url.startswith("http") and clean_url.startswith("/"):
-      clean_url = "https://www.jofogas.hu" + clean_url
+      clean_url = "https://auto.jofogas.hu" + clean_url
 
     last_part = clean_url.split("/")[-1]
     has_ad_id = any(
@@ -201,7 +202,7 @@ def scrape_url(browser, source, url):
       html = get_html_via_scraperapi(url, render=True)
       return parse_agroinform(html)
     elif "jofogas" in s or "jófogás" in s:
-      html = get_html_via_browser(browser, url)
+      html = get_html_via_scraperapi(url, render=False)
       return parse_jofogas(html)
     else:
       html = get_html_via_browser(browser, url)
