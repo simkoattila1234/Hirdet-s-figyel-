@@ -32,7 +32,7 @@ def save_json(filename, data):
 
 def get_html_via_scraperapi(url):
   if not SCRAPER_API_KEY:
-    print("FIGYELEM: Hiányzik a SCRAPER_API_KEY titok a GitHub Settingsből!")
+    print("FIGYELEM: Hiányzik a SCRAPER_API_KEY titok!")
     return ""
   payload = {
       "api_key": SCRAPER_API_KEY,
@@ -70,21 +70,30 @@ def parse_agroinform(html):
 
   ads = []
   seen_urls = set()
+  all_links = soup.find_all("a", href=True)
 
-  for link in soup.find_all("a", href=True):
+  for link in all_links:
     href = link["href"]
     clean_url = href.split("?")[0].rstrip("/")
+    if not clean_url.startswith("http") and clean_url.startswith("/"):
+      clean_url = "https://www.agroinform.hu" + clean_url
+
     last_part = clean_url.split("/")[-1]
+    # Kizárjuk a kategória (/c5) és megye (/m5) szűrőket, minden más hosszú számazonosítós hirdetést megtartunk
+    is_category = (
+        last_part.startswith("c")
+        or last_part.startswith("m")
+        or last_part.startswith("t")
+    ) and last_part[1:].isdigit()
     has_ad_id = any(
-        part.isdigit() and len(part) >= 6 for part in last_part.split("-")
+        part.isdigit() and len(part) >= 5 for part in last_part.split("-")
     )
+
     if (
         ("/aprohirdetes/" in clean_url or "/aprohirdetes_gep/" in clean_url)
-        and clean_url.count("/") >= 5
+        and not is_category
         and has_ad_id
     ):
-      if not clean_url.startswith("http"):
-        clean_url = "https://www.agroinform.hu" + clean_url
       title = link.get_text(" ", strip=True)
       if len(title) > 8 and clean_url not in seen_urls:
         seen_urls.add(clean_url)
@@ -94,6 +103,14 @@ def parse_agroinform(html):
             "url": clean_url,
             "source": "Agroinform",
         })
+
+  if not ads:
+    sample = [
+        a["href"]
+        for a in all_links
+        if "aprohirdetes" in a["href"] and "/c" not in a["href"][-5:]
+    ][:10]
+    print(f"Agroinform minta linkek: {sample}")
 
   print(f"Agroinform beolvasott hirdetések száma: {len(ads)}")
   return ads
@@ -127,15 +144,18 @@ def parse_jofogas(html):
   soup = BeautifulSoup(html, "html.parser")
   ads = []
   seen_urls = set()
+  all_links = soup.find_all("a", href=True)
 
-  for link in soup.find_all("a", href=True):
+  for link in all_links:
     href = link["href"]
-    if "jofogas.hu/" in href and (
-        href.endswith(".htm") or "/hirdetes/" in href
+    if ("jofogas.hu/" in href or href.startswith("/")) and (
+        href.endswith(".htm") or "/hirdetes/" in href or "_" in href.split("/")[-1]
     ):
       clean_url = href.split("#")[0].split("?")[0]
+      if not clean_url.startswith("http"):
+        clean_url = "https://www.jofogas.hu" + clean_url
       title = link.get_text(" ", strip=True)
-      if len(title) > 8 and clean_url not in seen_urls:
+      if len(title) > 8 and clean_url not in seen_urls and "magyarorszag" not in clean_url.split("/")[-1]:
         seen_urls.add(clean_url)
         ads.append({
             "id": clean_url,
@@ -143,6 +163,11 @@ def parse_jofogas(html):
             "url": clean_url,
             "source": "Jófogás",
         })
+
+  if not ads:
+    sample = [a["href"] for a in all_links if "mtz" in a["href"].lower()][:8]
+    print(f"Jófogás minta linkek: {sample}")
+
   print(f"Jófogás beolvasott hirdetések száma: {len(ads)}")
   return ads
 
