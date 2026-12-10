@@ -29,7 +29,7 @@ jobs:
         env:
           EMAIL_SENDER: ${{ secrets.EMAIL_SENDER }}
           EMAIL_PASSWORD: ${{ secrets.EMAIL_PASSWORD }}
-        run: python scraper.py
+        run: xvfb-run --auto-servernum python scraper.py
 
       - name: Latott hirdetesek mentese
         run: |
