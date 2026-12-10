@@ -45,7 +45,6 @@ def get_page_html(browser, url):
   """)
   page.goto(url, wait_until="domcontentloaded", timeout=40000)
 
-  # Megvárjuk, amíg eltűnik az "Egy pillanat..." / "Just a moment..." Cloudflare ellenőrzés (max. 20 mp)
   for _ in range(7):
     page.wait_for_timeout(3000)
     title = page.title().lower()
@@ -228,7 +227,8 @@ def main():
   with sync_playwright() as p:
     browser = p.chromium.launch(
         headless=False,
-        args=["--disable-blink-features=AutomationControlled", "--no-sandbox"]
+        args=["--disable-blink-features=AutomationControlled", "--no-sandbox"],
+    )
     for user in users:
       email = user["email"]
       name = user.get("name", "Felhasználó")
