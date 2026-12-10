@@ -5,7 +5,6 @@ from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
 from bs4 import BeautifulSoup
 from playwright.sync_api import sync_playwright
-from playwright_stealth import stealth_sync
 
 USERS_FILE = "users.json"
 SEEN_FILE = "seen_ads.json"
@@ -33,20 +32,28 @@ def get_page_html(browser, url):
   context = browser.new_context(
       user_agent=(
           "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"
-          " (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
+          " (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
       ),
       locale="hu-HU",
+      timezone_id="Europe/Budapest",
       viewport={"width": 1920, "height": 1080},
   )
   page = context.new_page()
-  stealth_sync(page)  # Lopakodó mód a Cloudflare ellen
+  page.add_init_script("""
+      Object.defineProperty(navigator, 'webdriver', {get: () => undefined});
+      window.chrome = { runtime: {} };
+  """)
   page.goto(url, wait_until="domcontentloaded", timeout=40000)
 
-  # Megvárjuk, amíg eltűnik az "Egy pillanat..." / "Just a moment..." Cloudflare ellenőrzés (max. 18 mp)
-  for _ in range(6):
+  # Megvárjuk, amíg eltűnik az "Egy pillanat..." / "Just a moment..." Cloudflare ellenőrzés (max. 20 mp)
+  for _ in range(7):
     page.wait_for_timeout(3000)
     title = page.title().lower()
-    if "pillanat" not in title and "moment" not in title and "cloudflare" not in title:
+    if (
+        "pillanat" not in title
+        and "moment" not in title
+        and "cloudflare" not in title
+    ):
       break
 
   html = page.content()
