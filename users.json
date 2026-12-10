@@ -1,0 +1,17 @@
+[
+  {
+    "name": "Attila",
+    "email": "simkoattila1234@gmail.com",
+    "searches": [
+      {
+        "source": "Agroinform",
+        "url": "https://www.agroinform.hu/aprohirdetes_gep/traktor-c13?q=MTZ"
+      },
+      {
+        "source": "Jófogás",
+        "url": "https://www.jofogas.hu/magyarorszag/mezogazdasagi-gep?q=traktor"
+      }
+    ]
+  },
+  
+]
